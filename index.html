@@ -5412,9 +5412,8 @@ async function loadReport() {
   const monthEnd   = `${ano}-${mes}-31`;
   const mesLabel = document.getElementById('rep-mes').options[document.getElementById('rep-mes').selectedIndex].text + '/' + ano;
   const ym = `${ano}-${mes}`;
-  const now3 = dataDoMes();
-  const curYM3 = `${now3.getFullYear()}-${String(now3.getMonth()+1).padStart(2,'0')}`;
-  const isMesAtual = ym === curYM3;
+  const curYM3 = ymReal(); // mês do calendário (a trava de virada não vale aqui)
+  const isMesAtual = ym >= curYM3;
   const statusEl = document.getElementById('report-status');
   const btnSalvar = document.getElementById('btn-salvar-indicadores');
 
