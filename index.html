@@ -3073,7 +3073,9 @@ async function abrirHistorico() {
   openModal('modal-historico');
   const snap = await db.collection('historico_mensal').where('client_id','==',currentClientId).get();
   const list = snap.docs.map(d=>({id:d.id,...d.data()}))
-    .sort((a,b)=> ymHist(b).localeCompare(ymHist(a)) || (((b.saved_at&&b.saved_at.seconds)||0) - ((a.saved_at&&a.saved_at.seconds)||0)));
+    .sort((a,b)=> ymHist(b).localeCompare(ymHist(a)) || (((b.saved_at&&b.saved_at.seconds)||0) - ((a.saved_at&&a.saved_at.seconds)||0)))
+    // F5 gravado mais de uma vez no mesmo mês: mostra só o último (os outros continuam no banco)
+    .filter((h,i,arr) => i===0 || ymHist(h)==='' || ymHist(h)!==ymHist(arr[i-1]));
   const el = document.getElementById('historico-list');
   if (!list.length) {
     el.innerHTML='<div class="empty-state"><div class="icon">📊</div><p>Nenhum histórico ainda.<br>O histórico é salvo automaticamente ao virar o mês.</p></div>';
