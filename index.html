@@ -704,6 +704,25 @@ tr:hover td{background:#F8FAFC}
       </div>
       <!-- Abas de consultoras (master vê todas) -->
       <div id="cal-tabs-bar" style="display:none;flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem"></div>
+      <!-- Editar agenda pelo FalciON (master) — Google Agenda API -->
+      <div id="gcal-edit" style="display:none;background:#fff;border:1.5px solid var(--gray-light);border-radius:12px;padding:1rem;margin-bottom:1rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap">
+          <div style="font-weight:700;color:var(--navy)">✏️ Editar agenda de <span id="gcal-nome">—</span></div>
+          <div id="gcal-conn" style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="gcalConectar()">🔗 Conectar ao Google para editar</button>
+          </div>
+        </div>
+        <div id="gcal-body" style="display:none;margin-top:0.8rem">
+          <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap;margin-bottom:0.7rem">
+            <button class="btn btn-ghost btn-sm" onclick="gcalSemana(-1)">◀</button>
+            <span id="gcal-periodo" style="font-size:0.85rem;font-weight:700;color:var(--navy);min-width:170px;text-align:center"></span>
+            <button class="btn btn-ghost btn-sm" onclick="gcalSemana(1)">▶</button>
+            <button class="btn btn-ghost btn-sm" onclick="gcalSemana(0)">Hoje</button>
+            <span style="font-size:0.75rem;color:var(--gray);margin-left:auto">Os compromissos são criados por cada consultor no Google Agenda. Aqui você ajusta os que já existem.</span>
+          </div>
+          <div id="gcal-lista"></div>
+        </div>
+      </div>
       <!-- botão fallback: abre agenda em nova aba quando iframe é bloqueado -->
       <div id="cal-open-bar" style="display:none;margin-bottom:0.7rem">
         <a id="cal-open-link" href="#" target="_blank" class="btn btn-primary btn-sm">📅 Abrir Agenda no Google Calendar</a>
@@ -1347,6 +1366,31 @@ tr:hover td{background:#F8FAFC}
 </div>
 
 <!-- OCORRÊNCIA -->
+<div class="modal-overlay" id="modal-gcal-evento">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="gcal-ev-titulo-modal">Compromisso</div>
+      <button class="modal-close" onclick="closeModal('modal-gcal-evento')">✕</button>
+    </div>
+    <div style="font-size:0.8rem;color:var(--gray);margin-bottom:0.6rem">Agenda de <strong id="gcal-ev-dono">—</strong></div>
+    <div class="form-group"><label>Título *</label><input type="text" id="gcal-ev-titulo" placeholder="Ex.: Visita Albano"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Data *</label><input type="date" id="gcal-ev-data"></div>
+      <div class="form-group"><label><input type="checkbox" id="gcal-ev-diainteiro" onchange="document.getElementById('gcal-ev-horas').style.display=this.checked?'none':'flex'"> Dia inteiro</label></div>
+    </div>
+    <div class="form-row" id="gcal-ev-horas">
+      <div class="form-group"><label>Início *</label><input type="time" id="gcal-ev-ini"></div>
+      <div class="form-group"><label>Fim *</label><input type="time" id="gcal-ev-fim"></div>
+    </div>
+    <div class="form-group"><label>Local</label><input type="text" id="gcal-ev-local"></div>
+    <div class="form-group"><label>Descrição</label><textarea id="gcal-ev-desc" rows="3"></textarea></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-gcal-evento')">Cancelar</button>
+      <button class="btn btn-primary" id="gcal-ev-salvar" onclick="gcalSalvarEvento()">Salvar no Google Agenda</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-desmarcacao">
   <div class="modal-box">
     <div class="modal-header">
@@ -5283,6 +5327,7 @@ async function initCalendar() {
           onclick="selectCalendarTab(this,'${encodeURIComponent(u.calendar_url)}')">${u.name.split(' ')[0]}</button>`
       ).join('');
       showCalendarIframe(users[0].calendar_url);
+      gcalPrepararPainel(users);
     } else {
       // Usuário comum: só a própria agenda
       tabsBar.style.display = 'none';
@@ -5305,7 +5350,182 @@ function selectCalendarTab(btn, encodedUrl, e) {
   });
   btn.className = 'btn btn-primary btn-sm'; btn.style.borderRadius='20px';
   showCalendarIframe(decodeURIComponent(encodedUrl));
+  gcalSelecionar(decodeURIComponent(encodedUrl), btn.textContent.trim());
 }
+
+// ============================================================
+// EDITAR AGENDA PELO FALCION (Google Agenda API, login Google da própria pessoa)
+// Projeto Google "FalciON Agenda" (conta falcioniconsultoria1@gmail.com). Cada consultor precisa
+// compartilhar a agenda com o Google de quem edita, com "Fazer alterações nos eventos".
+// ============================================================
+const GCAL_EDIT_CLIENT_ID = '961764307846-3kmbueppk5oq6jjsklf9pmutnvj90eb1.apps.googleusercontent.com';
+const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+let agdToken = null, gcalTokenClient = null, gcalCalId = '', gcalNome = '', gcalInicio = null, gcalEventos = [], gcalEditando = null;
+
+function gcalIdDaUrl(url) {
+  url = String(url||'').trim();
+  const m = url.match(/src=["']?([^"'&\s>]+)/);
+  if (m) return decodeURIComponent(m[1]);
+  const m2 = url.match(/calendar\/ical\/([^/]+)\//);
+  if (m2) return decodeURIComponent(m2[1]);
+  const m3 = url.match(/[?&]cid=([^&]+)/);
+  if (m3) { try { return atob(decodeURIComponent(m3[1])); } catch(e) {} }
+  if (/^[^\s@]+@[^\s@]+$/.test(url)) return url;
+  return '';
+}
+function gcalPrepararPainel(users) {
+  const box = document.getElementById('gcal-edit');
+  if (!box) return;
+  box.style.display = 'block';
+  if (users && users[0]) gcalSelecionar(users[0].calendar_url, users[0].name.split(' ')[0]);
+}
+function gcalSelecionar(url, nome) {
+  gcalCalId = gcalIdDaUrl(url);
+  gcalNome = nome || '';
+  const n = document.getElementById('gcal-nome'); if (n) n.textContent = gcalNome || '—';
+  if (agdToken) gcalCarregar();
+}
+function gcalCarregarScript() {
+  return new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return res();
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => res(); s.onerror = () => rej(new Error('Não foi possível carregar o login do Google'));
+    document.head.appendChild(s);
+  });
+}
+async function gcalConectar() {
+  try {
+    await gcalCarregarScript();
+    if (!gcalTokenClient) {
+      gcalTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: GCAL_EDIT_CLIENT_ID, scope: GCAL_SCOPE,
+        callback: (r) => {
+          if (r && r.access_token) {
+            agdToken = r.access_token;
+            setTimeout(() => { agdToken = null; }, Math.max(60, (r.expires_in||3600) - 60) * 1000);
+            document.getElementById('gcal-conn').innerHTML = '<span style="font-size:0.78rem;color:var(--success);font-weight:700">✅ Conectado ao Google</span>';
+            document.getElementById('gcal-body').style.display = 'block';
+            if (!gcalInicio) gcalSemana(0); else gcalCarregar();
+          } else toast('Não foi possível conectar ao Google','error');
+        }
+      });
+    }
+    gcalTokenClient.requestAccessToken({ prompt: agdToken ? '' : 'consent' });
+  } catch(e) { toast('Erro: '+e.message,'error'); }
+}
+async function gcalApi(method, path, body) {
+  if (!agdToken) { gcalConectar(); throw new Error('Conecte ao Google e tente de novo'); }
+  const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
+    method, headers: { 'Authorization': 'Bearer ' + agdToken, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (r.status === 401) { agdToken = null; gcalConectar(); throw new Error('O acesso ao Google expirou. Conecte de novo e repita.'); }
+  if (r.status === 403 || r.status === 404) throw new Error(`A agenda de ${gcalNome} não está compartilhada com a sua conta Google com permissão para editar. Peça para ${gcalNome} compartilhar a agenda com "Fazer alterações nos eventos".`);
+  if (!r.ok) { let t=''; try { t=(await r.json()).error.message; } catch(e){} throw new Error(t || ('Erro '+r.status)); }
+  return r.status === 204 ? null : r.json();
+}
+function gcalSemana(n) {
+  if (n === 0 || !gcalInicio) { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay()+6)%7)); gcalInicio = d; }
+  if (n) gcalInicio = new Date(gcalInicio.getFullYear(), gcalInicio.getMonth(), gcalInicio.getDate() + 7*n);
+  gcalCarregar();
+}
+function gcalISO(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+async function gcalCarregar() {
+  const lista = document.getElementById('gcal-lista');
+  if (!gcalInicio) gcalSemana(0);
+  const fim = new Date(gcalInicio.getFullYear(), gcalInicio.getMonth(), gcalInicio.getDate() + 7);
+  const ultimo = new Date(fim.getTime() - 1);
+  document.getElementById('gcal-periodo').textContent = gcalInicio.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) + ' a ' + ultimo.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
+  if (!gcalCalId) { lista.innerHTML = `<div style="font-size:0.82rem;color:var(--danger)">Não achei o endereço da agenda de ${escHtml(gcalNome)} no FalciON.</div>`; return; }
+  lista.innerHTML = '<div style="font-size:0.82rem;color:var(--gray)">Carregando...</div>';
+  try {
+    const q = `calendars/${encodeURIComponent(gcalCalId)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(gcalInicio.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`;
+    const data = await gcalApi('GET', q);
+    gcalEventos = (data.items||[]).filter(e => e.status !== 'cancelled');
+    const dias = [];
+    for (let i=0;i<7;i++) dias.push(new Date(gcalInicio.getFullYear(), gcalInicio.getMonth(), gcalInicio.getDate()+i));
+    lista.innerHTML = dias.map(d => {
+      const iso = gcalISO(d);
+      const evs = gcalEventos.filter(e => (e.start.date || gcalISO(new Date(e.start.dateTime))) === iso || (e.start.date && e.start.date <= iso && e.end.date > iso));
+      const titulo = d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});
+      return `<div style="margin-bottom:0.6rem">
+        <div style="font-size:0.75rem;font-weight:700;color:var(--gray);text-transform:capitalize;border-bottom:1px solid var(--gray-light);padding-bottom:0.2rem;margin-bottom:0.3rem">${titulo}</div>
+        ${evs.length ? evs.map(e => {
+          const hora = e.start.date ? 'Dia inteiro' : new Date(e.start.dateTime).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) + ' – ' + new Date(e.end.dateTime).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+          const idx = gcalEventos.indexOf(e);
+          return `<div style="display:flex;align-items:center;gap:0.6rem;padding:0.35rem 0.5rem;border-radius:8px;background:#F5F7FA;margin-bottom:0.25rem;font-size:0.83rem">
+            <span style="color:var(--navy);font-weight:700;min-width:105px">${hora}</span>
+            <span style="flex:1">${escHtml(e.summary||'(sem título)')}${e.location?` <span style="color:var(--gray);font-size:0.75rem">· ${escHtml(e.location)}</span>`:''}</span>
+            <button class="btn btn-ghost btn-sm" onclick="gcalAbrirEvento(${idx})">✏️</button>
+            <button class="btn btn-ghost btn-sm" onclick="gcalExcluir(${idx})">🗑</button>
+          </div>`;
+        }).join('') : '<div style="font-size:0.78rem;color:#bbb;padding-left:0.5rem">Livre</div>'}
+      </div>`;
+    }).join('');
+  } catch(e) {
+    lista.innerHTML = `<div style="font-size:0.85rem;color:var(--danger);background:#fff3f3;border:1px solid #fcc;border-radius:8px;padding:0.6rem 0.8rem">${escHtml(e.message)}</div>`;
+  }
+}
+function gcalAbrirEvento(idx) {
+  const e = idx === null ? null : gcalEventos[idx];
+  gcalEditando = e;
+  document.getElementById('gcal-ev-titulo-modal').textContent = e ? 'Editar compromisso' : 'Novo compromisso';
+  document.getElementById('gcal-ev-dono').textContent = gcalNome;
+  document.getElementById('gcal-ev-titulo').value = e ? (e.summary||'') : '';
+  document.getElementById('gcal-ev-local').value = e ? (e.location||'') : '';
+  document.getElementById('gcal-ev-desc').value = e ? (e.description||'') : '';
+  const diaInteiro = !!(e && e.start.date);
+  document.getElementById('gcal-ev-diainteiro').checked = diaInteiro;
+  document.getElementById('gcal-ev-horas').style.display = diaInteiro ? 'none' : 'flex';
+  if (e && e.start.dateTime) {
+    const ini = new Date(e.start.dateTime), fim = new Date(e.end.dateTime);
+    document.getElementById('gcal-ev-data').value = gcalISO(ini);
+    document.getElementById('gcal-ev-ini').value = ini.toTimeString().slice(0,5);
+    document.getElementById('gcal-ev-fim').value = fim.toTimeString().slice(0,5);
+  } else {
+    document.getElementById('gcal-ev-data').value = e ? e.start.date : today();
+    document.getElementById('gcal-ev-ini').value = '08:00';
+    document.getElementById('gcal-ev-fim').value = '09:00';
+  }
+  openModal('modal-gcal-evento');
+}
+async function gcalSalvarEvento() {
+  const titulo = document.getElementById('gcal-ev-titulo').value.trim();
+  const data = document.getElementById('gcal-ev-data').value;
+  const diaInteiro = document.getElementById('gcal-ev-diainteiro').checked;
+  const hi = document.getElementById('gcal-ev-ini').value, hf = document.getElementById('gcal-ev-fim').value;
+  if (!titulo || !data || (!diaInteiro && (!hi || !hf))) { toast('Preencha título, data e horários','error'); return; }
+  if (!diaInteiro && hf <= hi) { toast('O fim precisa ser depois do início','error'); return; }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Fortaleza';
+  const corpo = { summary: titulo, location: document.getElementById('gcal-ev-local').value.trim(), description: document.getElementById('gcal-ev-desc').value.trim() };
+  if (diaInteiro) {
+    const [y,m,d] = data.split('-').map(Number); const prox = gcalISO(new Date(y, m-1, d+1));
+    corpo.start = { date: data }; corpo.end = { date: prox };
+  } else {
+    corpo.start = { dateTime: new Date(`${data}T${hi}:00`).toISOString(), timeZone: tz };
+    corpo.end   = { dateTime: new Date(`${data}T${hf}:00`).toISOString(), timeZone: tz };
+  }
+  const btn = document.getElementById('gcal-ev-salvar'); btn.disabled = true;
+  try {
+    const cal = `calendars/${encodeURIComponent(gcalCalId)}/events`;
+    if (gcalEditando) await gcalApi('PATCH', `${cal}/${encodeURIComponent(gcalEditando.id)}`, corpo);
+    else await gcalApi('POST', cal, corpo);
+    toast('📅 Salvo na agenda de ' + gcalNome);
+    closeModal('modal-gcal-evento');
+    gcalCarregar(); gcalRecarregarIframe();
+  } catch(e) { toast(e.message,'error'); }
+  btn.disabled = false;
+}
+async function gcalExcluir(idx) {
+  const e = gcalEventos[idx]; if (!e) return;
+  if (!confirm(`Excluir "${e.summary||'(sem título)'}" da agenda de ${gcalNome}?`)) return;
+  try {
+    await gcalApi('DELETE', `calendars/${encodeURIComponent(gcalCalId)}/events/${encodeURIComponent(e.id)}`);
+    toast('Compromisso excluído'); gcalCarregar(); gcalRecarregarIframe();
+  } catch(err) { toast(err.message,'error'); }
+}
+function gcalRecarregarIframe() { const fr = document.getElementById('calendar-iframe'); if (fr && fr.src) { const s = fr.src; fr.src = 'about:blank'; setTimeout(()=>{ fr.src = s; }, 50); } }
 
 function showCalendarPlaceholder() {
   const ph = document.getElementById('calendar-placeholder');
