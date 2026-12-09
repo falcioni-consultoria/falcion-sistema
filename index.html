@@ -3053,11 +3053,27 @@ function gerarRelatorioComPeriodo() {
   else gerarRelatorioOcorrencias(ini, fim);
 }
 
+// Mês fechado por um F5. Os F5 antigos (antes de 30/11/2026) gravaram mês/nome errados:
+// para eles, o mês fechado é o mês anterior à data em que o F5 foi dado.
+function ymHist(h) {
+  const s = h.saved_at && h.saved_at.seconds ? new Date(h.saved_at.seconds*1000) : null;
+  if (s && s < new Date(2026,10,30,23,0,0)) {
+    const p = new Date(s.getFullYear(), s.getMonth()-1, 2, 12);
+    return p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0');
+  }
+  return h.month || '';
+}
+function nomeMesHist(h) {
+  const m = /^(\d{4})-(\d{1,2})/.exec(ymHist(h));
+  if (!m) return '';
+  return new Date(+m[1], +m[2]-1, 2, 12).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+}
+
 async function abrirHistorico() {
   openModal('modal-historico');
   const snap = await db.collection('historico_mensal').where('client_id','==',currentClientId).get();
   const list = snap.docs.map(d=>({id:d.id,...d.data()}))
-    .sort((a,b)=> b.month.localeCompare(a.month));
+    .sort((a,b)=> ymHist(b).localeCompare(ymHist(a)) || (((b.saved_at&&b.saved_at.seconds)||0) - ((a.saved_at&&a.saved_at.seconds)||0)));
   const el = document.getElementById('historico-list');
   if (!list.length) {
     el.innerHTML='<div class="empty-state"><div class="icon">📊</div><p>Nenhum histórico ainda.<br>O histórico é salvo automaticamente ao virar o mês.</p></div>';
@@ -3066,21 +3082,21 @@ async function abrirHistorico() {
   el.innerHTML = list.map((h,i)=>`
     <div style="border:1.5px solid var(--gray-light);border-radius:10px;padding:1rem 1.2rem;margin-bottom:0.7rem">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem">
-        <div style="font-weight:700;font-size:0.95rem;color:var(--navy)">📅 ${h.month_label||h.month}</div>
+        <div style="font-weight:700;font-size:0.95rem;color:var(--navy)">📅 ${nomeMesHist(h)||h.month_label||h.month}</div>
         ${i===0 && session?.role==='master' ? `<button onclick="desfazerF5('${h.id}','${h.initial_hours}','${h.month}')" style="background:#FFF3E0;color:#E65100;border:1.5px solid #FFCC80;border-radius:8px;padding:0.25rem 0.6rem;font-size:0.75rem;font-weight:700;cursor:pointer">↩️ Desfazer F5</button>` : ''}
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;text-align:center">
         <div style="background:var(--gray-light);border-radius:8px;padding:0.5rem">
-          <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px">Inicial</div>
-          <div style="font-weight:700;color:var(--navy);font-size:0.95rem">${h.initial_hours}</div>
+          <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px">A executar</div>
+          <div style="font-weight:700;color:var(--navy);font-size:0.95rem">${h.novo_inicial!=null ? fmtHHMM(parseHHMM(h.novo_inicial)+parseHHMM(h.used_hours)) : h.initial_hours}</div>
         </div>
         <div style="background:var(--gray-light);border-radius:8px;padding:0.5rem">
-          <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px">Utilizado</div>
+          <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px">Executadas</div>
           <div style="font-weight:700;color:var(--navy);font-size:0.95rem">${h.used_hours}</div>
         </div>
         <div style="background:var(--gray-light);border-radius:8px;padding:0.5rem">
           <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px">Saldo Final</div>
-          <div style="font-weight:700;font-size:0.95rem;color:${h.saldo_min<0?'var(--danger)':'var(--success)'}">${h.saldo}</div>
+          <div style="font-weight:700;font-size:0.95rem;color:${(h.novo_inicial!=null ? parseHHMM(h.novo_inicial) : h.saldo_min)<0?'var(--danger)':'var(--success)'}">${h.novo_inicial!=null ? h.novo_inicial : h.saldo}</div>
         </div>
       </div>
       ${h.visits_count!=null?`<div style="font-size:0.75rem;color:var(--gray);margin-top:0.5rem">${h.visits_count} visita(s) no mês · Próximo mês iniciou com ${h.novo_inicial}</div>`:''}
@@ -5978,6 +5994,18 @@ window.loadConsultoresOcupacao = async function() {
     });
   });
 
+  // Tarefas do mês (pelo vencimento) por consultor: programadas x realizadas
+  const tarProg = {}, tarReal = {};
+  taskSnap.docs.forEach(d => {
+    const t = d.data();
+    if (t.personal || !t.due || t.due < monthStart || t.due > monthEnd) return;
+    const arr = Array.isArray(t.assigned_to) ? t.assigned_to : (t.assigned_to ? [t.assigned_to] : []);
+    arr.forEach(name => {
+      tarProg[name] = (tarProg[name]||0) + 1;
+      if ((t.status||'pending') === 'done') tarReal[name] = (tarReal[name]||0) + 1;
+    });
+  });
+
   // Horas executadas (visitas lançadas no mês) por consultor
   const horasExec = {};
   visits.forEach(v => {
@@ -5994,8 +6022,9 @@ window.loadConsultoresOcupacao = async function() {
     const executado   = horasExec[p.name] || 0;
     const ocup = Math.round(programado/disponivel*100);
     const livre = Math.max(0, disponivel - programado);
-    return { name: p.name, bruto, desconto, disponivel, programado, executado, ocup, livre, id: p.id };
-  }).filter(d => d.programado > 0 || d.executado > 0)
+    const tProg = tarProg[p.name] || 0, tReal = tarReal[p.name] || 0;
+    return { name: p.name, bruto, desconto, disponivel, programado, executado, ocup, livre, id: p.id, tProg, tReal };
+  }).filter(d => d.programado > 0 || d.executado > 0 || d.tProg > 0)
     .sort((a,b)=>a.name.localeCompare(b.name));
 
   // KPIs gerais
@@ -6030,6 +6059,8 @@ window.loadConsultoresOcupacao = async function() {
         <th style="padding:0.6rem 0.8rem;text-align:center">% Ocupação</th>
         <th style="padding:0.6rem 0.8rem;text-align:center">Hrs Livres</th>
         <th style="padding:0.6rem 0.8rem;text-align:center">Executadas (mês)</th>
+        <th style="padding:0.6rem 0.8rem;text-align:center">Tarefas programadas</th>
+        <th style="padding:0.6rem 0.8rem;text-align:center">Tarefas realizadas</th>
       </tr></thead>
       <tbody>${data.map(d=>{
         const barColor = !d.ocup?'#ccc':d.ocup>90?'#E74C3C':d.ocup>70?'#F39C12':'#27AE60';
@@ -6049,6 +6080,8 @@ window.loadConsultoresOcupacao = async function() {
           </td>
           <td style="padding:0.6rem 0.8rem;text-align:center;color:#27AE60;font-weight:700">${d.livre!==null?fmtHHMM(d.livre):'—'}</td>
           <td style="padding:0.6rem 0.8rem;text-align:center;color:#E65100;font-weight:700">${fmtHHMM(d.executado)}</td>
+          <td style="padding:0.6rem 0.8rem;text-align:center;color:#1565C0;font-weight:700">${d.tProg}</td>
+          <td style="padding:0.6rem 0.8rem;text-align:center;font-weight:700;color:${d.tProg && d.tReal>=d.tProg?'#27AE60':'#E65100'}">${d.tReal}${d.tProg ? ` <span style="font-size:0.72rem;color:var(--gray);font-weight:400">(${Math.round(d.tReal/d.tProg*100)}%)</span>` : ''}</td>
         </tr>`;
       }).join('')}</tbody>
     </table>`;

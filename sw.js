@@ -1,4 +1,4 @@
-const CACHE = 'falcion-v206';
+const CACHE = 'falcion-v207';
 const ASSETS = ['./index.html', './manifest.json'];
 
 self.addEventListener('install', e => {
@@ -23,4 +23,3 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request))
   );
 });
-// v205 republicado 05/12/2026
