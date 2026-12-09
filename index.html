@@ -5411,7 +5411,8 @@ async function gcalConectar() {
         }
       });
     }
-    gcalTokenClient.requestAccessToken({ prompt: agdToken ? '' : 'consent' });
+    // Sempre deixa escolher a conta Google (o login do FalciON não é o do Google); sugere o e-mail do perfil
+    gcalTokenClient.requestAccessToken({ prompt: 'select_account', login_hint: (session && session.email) || '' });
   } catch(e) { toast('Erro: '+e.message,'error'); }
 }
 async function gcalApi(method, path, body) {
