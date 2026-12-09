@@ -5618,7 +5618,13 @@ function initReport() {
       anoSel.appendChild(o);
     }
   }
-  document.getElementById('rep-mes').value = nowMonth();
+  // Relatório abre sempre no mês do calendário (não no mês do cliente mais atrasado)
+  const hoje = new Date();
+  if (![...anoSel.options].some(o=>+o.value===hoje.getFullYear())) {
+    const o = document.createElement('option'); o.value = hoje.getFullYear(); o.textContent = hoje.getFullYear(); anoSel.appendChild(o);
+  }
+  anoSel.value = hoje.getFullYear();
+  document.getElementById('rep-mes').value = hoje.getMonth()+1;
   loadReport();
 }
 
@@ -5677,10 +5683,22 @@ async function loadReport() {
     visitsCount = visits.length;
     porConsultor = {};
     visits.forEach(v => { const c = normConsultor(v.created_by); porConsultor[c] = (porConsultor[c]||0) + parseHHMM(v.hours); });
+    // Mês atual: soma exatamente o que aparece hoje nos cards (a executar = contratuais + resíduo;
+    // executadas = visitas do mês em que o card do cliente está)
+    let usadoCard = null;
+    if (isMesAtual) {
+      await carregarMeses(clients);
+      usadoCard = {};
+      vSnap.docs.forEach(d => { const v = d.data(); if (!v.client_id || !v.date || !v.date.startsWith(mesCliente(v.client_id))) return; usadoCard[v.client_id] = (usadoCard[v.client_id]||0) + parseHHMM(v.hours); });
+    }
     rows = clients.map(c => {
       const f = fotoF5[c.id];
       let initial, used, fonte;
-      if (f) {
+      if (usadoCard) {
+        initial = (parseHHMM(c.monthly_quota_hours)||0) + (parseHHMM(c.initial_hours)||0);
+        used = usadoCard[c.id] || 0;
+        fonte = 'card';
+      } else if (f) {
         used = parseHHMM(f.used_hours);
         initial = parseHHMM(f.novo_inicial) + used;
         fonte = 'F5';
@@ -5693,7 +5711,7 @@ async function loadReport() {
     });
     const nF5 = rows.filter(r=>r.fonte==='F5').length;
     let msg;
-    if (isMesAtual) msg = `🔄 <strong>Mês em andamento.</strong> Os números mudam conforme as horas são lançadas. No fim do mês, confira e clique em <strong>💾 Salvar indicadores do mês</strong>.`;
+    if (isMesAtual) msg = `🔄 <strong>Mês em andamento.</strong> Estes números são a soma dos cards de hoje (aba Clientes) e mudam conforme as horas são lançadas. No fim do mês, confira e clique em <strong>💾 Salvar indicadores do mês</strong>.`;
     else if (ym >= '2026-11') msg = `⚠️ <strong>${mesLabel} ainda não foi salvo.</strong> ${nF5} cliente(s) com F5 usam os números gravados no F5; os outros são calculados agora e podem mudar. Confira e clique em <strong>💾 Salvar indicadores do mês</strong>.`;
     else msg = `⚠️ <strong>${mesLabel} ainda não foi salvo.</strong> Atenção: antes de novembro/2026 o sistema contava as horas de outro jeito, então estes números <strong>não são confiáveis</strong>. Use os indicadores feitos na época.`;
     statusEl.innerHTML = `<div style="background:#FFF8E1;border:1.5px solid #FFCA28;border-radius:10px;padding:0.7rem 1rem;font-size:0.85rem;color:#5D4037">${msg}</div>`;
