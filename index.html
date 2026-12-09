@@ -514,6 +514,7 @@ tr:hover td{background:#F8FAFC}
         <div class="detail-tab" onclick="showTab('visits')">Registro de Visitas</div>
         <div class="detail-tab" onclick="showTab('ocorrencias')">Ocorrências</div>
         <div class="detail-tab" onclick="showTab('cronograma')">📅 Cronograma</div>
+        <div class="detail-tab" onclick="showTab('desmarcacoes')">🚫 Desmarcações</div>
         <!-- abas customizadas injetadas aqui -->
         <div id="custom-tabs-btns"></div>
         <button id="btn-add-custom-tab" onclick="openAddTabModal()" style="display:none;background:none;border:1.5px dashed var(--gray);color:var(--gray);border-radius:8px;padding:0.3rem 0.7rem;font-size:0.78rem;cursor:pointer;white-space:nowrap;margin-left:0.3rem">＋ Aba</button>
@@ -601,6 +602,15 @@ tr:hover td{background:#F8FAFC}
           <button class="btn btn-primary btn-sm" onclick="openOcorrenciaModal()">+ Nova Ocorrência</button>
         </div>
         <div id="ocorrencias-list"></div>
+      </div>
+
+      <!-- DESMARCAÇÕES TAB -->
+      <div class="tab-content" id="tab-desmarcacoes">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:0.5rem;flex-wrap:wrap">
+          <span style="font-size:0.78rem;color:var(--gray)">Visitas que o cliente desmarcou (horas que a consultoria perdeu)</span>
+          <button class="btn btn-primary btn-sm" onclick="openDesmarcacaoModal()">+ Registrar desmarcação</button>
+        </div>
+        <div id="desmarcacoes-list"></div>
       </div>
 
       <!-- POSTAGENS TAB -->
@@ -733,8 +743,10 @@ tr:hover td{background:#F8FAFC}
             <label>Ano</label>
             <select id="rep-ano" onchange="loadReport()" style="width:auto"></select>
           </div>
+          <button class="btn btn-primary btn-sm" id="btn-salvar-indicadores" onclick="salvarIndicadoresMes()" style="align-self:flex-end">💾 Salvar indicadores do mês</button>
         </div>
       </div>
+      <div id="report-status" style="margin-bottom:1rem"></div>
       <!-- KPI Cards -->
       <div id="report-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-bottom:1.5rem"></div>
 
@@ -756,6 +768,11 @@ tr:hover td{background:#F8FAFC}
         <thead><tr><th>Cliente</th><th>A Executar</th><th>Executado</th><th>Saldo</th></tr></thead>
         <tbody id="report-tbody"></tbody>
       </table>
+
+      <!-- Desmarcações do mês -->
+      <div style="font-size:0.78rem;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px;margin:1.8rem 0 0.6rem">🚫 Desmarcações dos clientes no mês</div>
+      <div style="font-size:0.78rem;color:var(--gray);margin-bottom:0.6rem">Clique no cliente para ver as datas e os motivos. Registre na aba 🚫 Desmarcações de cada cliente.</div>
+      <div id="report-desmarcacoes"></div>
     </div>
 
     <!-- METAS -->
@@ -1330,6 +1347,41 @@ tr:hover td{background:#F8FAFC}
 </div>
 
 <!-- OCORRÊNCIA -->
+<div class="modal-overlay" id="modal-desmarcacao">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">🚫 Cliente desmarcou</div>
+      <button class="modal-close" onclick="closeModal('modal-desmarcacao')">✕</button>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Data da visita agendada *</label><input type="date" id="dm-date"></div>
+      <div class="form-group"><label>Horas que seriam feitas *</label><input type="text" id="dm-horas" placeholder="Ex.: 3:00"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Com quanto tempo avisou?</label>
+        <select id="dm-aviso" style="width:100%">
+          <option value="mesmo_dia">No mesmo dia</option>
+          <option value="1_dia">1 dia antes</option>
+          <option value="2_dias">2 dias ou mais</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Foi remarcada?</label>
+        <select id="dm-remarcou" style="width:100%">
+          <option value="nao">Não</option>
+          <option value="sim">Sim</option>
+          <option value="aguardando">Aguardando nova data</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group"><label>Consultor</label><select id="dm-consultor" style="width:100%"></select></div>
+    <div class="form-group"><label>Motivo (o que o cliente disse)</label><textarea id="dm-motivo" rows="3" placeholder="Ex.: gestor em viagem, reunião interna..."></textarea></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-desmarcacao')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveDesmarcacao()">Salvar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-ocorrencia">
   <div class="modal-box">
     <div class="modal-header">
@@ -1740,7 +1792,7 @@ function showTab(name) {
   const tabEl = document.getElementById('tab-'+name);
   if (tabEl) tabEl.classList.add('active');
   // fixas
-  const fixedNames = ['tasks-client','visits','ocorrencias','cronograma'];
+  const fixedNames = ['tasks-client','visits','ocorrencias','cronograma','desmarcacoes'];
   const idx = fixedNames.indexOf(name);
   if (idx>=0) document.querySelectorAll('#detail-tabs-bar > .detail-tab')[idx].classList.add('active');
   // customizadas
@@ -1753,6 +1805,7 @@ function showTab(name) {
   if(name==='cronograma') loadCronograma(currentClientId);
   if(name==='postagens') loadPostagens(currentClientId);
   if(name==='ocorrencias') loadOcorrencias(currentClientId);
+  if(name==='desmarcacoes') loadDesmarcacoes(currentClientId);
   if(name==='arquivos') loadArquivos(currentClientId);
   if(name==='contacts') loadContacts(currentClientId);
   if(name==='hours') loadHours(currentClientId);
@@ -2948,6 +3001,62 @@ async function deleteOcorrencia(id) {
   if(!confirm('Excluir ocorrência?')) return;
   await db.collection('ocorrencias').doc(id).delete();
   toast('Excluída!'); loadOcorrencias(currentClientId);
+}
+
+// DESMARCAÇÕES (cliente desmarcou a visita) — coleção própria, separada das ocorrências
+const AVISO_LBL = { mesmo_dia:'No mesmo dia', '1_dia':'1 dia antes', '2_dias':'2 dias ou mais' };
+const REMARC_LBL = { nao:'Não remarcada', sim:'Remarcada', aguardando:'Aguardando nova data' };
+function escHtml(s) { return String(s||'').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
+async function loadDesmarcacoes(clientId) {
+  const el = document.getElementById('desmarcacoes-list');
+  const snap = await db.collection('desmarcacoes').where('client_id','==',clientId).get();
+  const list = snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.date.localeCompare(a.date));
+  if (!list.length) { el.innerHTML='<div class="empty-state"><div class="icon">🚫</div><p>Nenhuma desmarcação registrada</p></div>'; return; }
+  const total = list.reduce((s,d)=>s+parseHHMM(d.horas),0);
+  el.innerHTML = `<div style="font-size:0.8rem;color:var(--gray);margin-bottom:0.6rem">${list.length} desmarcação(ões) · ${fmtHHMM(total)} horas perdidas no total</div>` +
+    list.map(d=>`
+    <div class="visit-item">
+      <div class="visit-dot" style="background:${d.aviso==='mesmo_dia'?'var(--danger)':'var(--warning)'}"></div>
+      <div class="visit-body">
+        <div class="visit-date">${fmtDateStr(d.date)} &nbsp;·&nbsp; <strong>${escHtml(d.horas)} perdidas</strong></div>
+        <div class="visit-consultant">Aviso: ${AVISO_LBL[d.aviso]||'—'} · ${REMARC_LBL[d.remarcou]||''} ${d.consultor?`· 👤 ${escHtml(d.consultor)}`:''}</div>
+        <div class="visit-desc">${escHtml(d.motivo)}</div>
+      </div>
+      <div class="visit-right">
+        <button style="background:none;border:none;color:#ccc;cursor:pointer" onclick="deleteDesmarcacao('${d.id}')">🗑</button>
+      </div>
+    </div>`).join('');
+}
+function openDesmarcacaoModal() {
+  document.getElementById('dm-date').value = today();
+  document.getElementById('dm-horas').value = '';
+  document.getElementById('dm-aviso').value = 'mesmo_dia';
+  document.getElementById('dm-remarcou').value = 'nao';
+  document.getElementById('dm-motivo').value = '';
+  document.getElementById('dm-consultor').innerHTML = '<option value="">— selecione —</option>' + consultoresCache.map(c=>`<option value="${c}"${c===session.name?' selected':''}>${c}</option>`).join('');
+  openModal('modal-desmarcacao');
+}
+async function saveDesmarcacao() {
+  const date = document.getElementById('dm-date').value;
+  const horasTxt = document.getElementById('dm-horas').value.trim();
+  const h = parseHHMM(horasTxt);
+  if (!date || !horasTxt || !(h > 0)) { toast('Preencha a data e as horas (ex.: 3:00)','error'); return; }
+  await db.collection('desmarcacoes').add({
+    client_id: currentClientId, client_name: currentClientData.name,
+    date, horas: fmtHHMM(h),
+    aviso: document.getElementById('dm-aviso').value,
+    remarcou: document.getElementById('dm-remarcou').value,
+    motivo: document.getElementById('dm-motivo').value.trim(),
+    consultor: document.getElementById('dm-consultor').value || session.name,
+    created_by: session.name,
+    created_at: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  toast('Desmarcação registrada!'); closeModal('modal-desmarcacao'); loadDesmarcacoes(currentClientId);
+}
+async function deleteDesmarcacao(id) {
+  if (!confirm('Excluir esta desmarcação?')) return;
+  await db.collection('desmarcacoes').doc(id).delete();
+  toast('Excluída!'); loadDesmarcacoes(currentClientId);
 }
 
 // ============================================================
@@ -5293,119 +5402,142 @@ function initReport() {
   loadReport();
 }
 
+// Indicadores do mês: depois de "Salvar indicadores do mês" o mês fica congelado (coleção indicadores_mes).
+// Mês não salvo e já virado (a partir de nov/2026): clientes com F5 usam a foto gravada no F5.
+let _repData = null;
 async function loadReport() {
   const mes = String(document.getElementById('rep-mes').value).padStart(2,'0');
   const ano = document.getElementById('rep-ano').value;
   const monthStart = `${ano}-${mes}-01`;
   const monthEnd   = `${ano}-${mes}-31`;
   const mesLabel = document.getElementById('rep-mes').options[document.getElementById('rep-mes').selectedIndex].text + '/' + ano;
-
-  // Busca clientes, visitas do período e histórico do mês (para initial_hours correto)
   const ym = `${ano}-${mes}`;
   const now3 = dataDoMes();
   const curYM3 = `${now3.getFullYear()}-${String(now3.getMonth()+1).padStart(2,'0')}`;
   const isMesAtual = ym === curYM3;
+  const statusEl = document.getElementById('report-status');
+  const btnSalvar = document.getElementById('btn-salvar-indicadores');
 
-  // Calcula mês seguinte para fallback
-  const [ymAno, ymMes] = ym.split('-').map(Number);
-  const nextDate = new Date(ymAno, ymMes, 1); // mês seguinte
-  const ymNext = `${nextDate.getFullYear()}-${String(nextDate.getMonth()+1).padStart(2,'0')}`;
+  // Desmarcações do mês (sempre pela data agendada)
+  const dSnapP = db.collection('desmarcacoes').where('date','>=',monthStart).where('date','<=',monthEnd).get().catch(()=>null);
 
-  const [cSnap, vSnap, hSnap, hSnapNext] = await Promise.all([
-    db.collection('clients').where('status','==','active').get(),
-    db.collection('visits').get(),
-    db.collection('historico_mensal').where('month','==',ym).get(),
-    isMesAtual ? Promise.resolve(null) : db.collection('historico_mensal').where('month','==',ymNext).get()
-  ]);
+  const savedDoc = await db.collection('indicadores_mes').doc(ym).get();
+  let rows, porConsultor, visitsCount, saved = null;
 
-  // Mapa client_id -> initial_hours: prefere snapshot do próprio mês, fallback = próximo mês
-  const historicoInitial = {};
-  if (hSnapNext) {
-    hSnapNext.docs.forEach(d => {
-      const h = d.data();
-      // initial_hours do mês seguinte = o valor que estava vigente no mês atual (antes do F5)
-      if (h.client_id) historicoInitial[h.client_id] = h.initial_hours;
+  if (savedDoc.exists) {
+    saved = savedDoc.data();
+    rows = saved.rows || [];
+    porConsultor = saved.por_consultor || {};
+    visitsCount = saved.visits_count || 0;
+    const quando = saved.saved_at && saved.saved_at.toDate ? saved.saved_at.toDate().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
+    statusEl.innerHTML = `<div style="background:#E8F5E9;border:1.5px solid #81C784;border-radius:10px;padding:0.7rem 1rem;font-size:0.85rem;color:#1B5E20">✅ <strong>Indicadores de ${mesLabel} salvos</strong> em ${quando} por ${escHtml(saved.saved_by||'')}. Estes números ficam congelados: não mudam com F5, visita lançada depois ou contrato alterado.</div>`;
+    btnSalvar.textContent = '💾 Salvar de novo (substituir)';
+  } else {
+    const [cSnap, vSnap, hSnap] = await Promise.all([
+      db.collection('clients').where('status','==','active').get(),
+      db.collection('visits').get(),
+      db.collection('historico_mensal').get()
+    ]);
+    const hist = hSnap.docs.map(d=>d.data());
+    // Resíduo pelo campo month (regra antiga), com fallback no mês seguinte
+    const [ymAno, ymMes] = ym.split('-').map(Number);
+    const nextDate = new Date(ymAno, ymMes, 1);
+    const ymNext = `${nextDate.getFullYear()}-${String(nextDate.getMonth()+1).padStart(2,'0')}`;
+    const historicoInitial = {};
+    if (!isMesAtual) hist.filter(h=>h.month===ymNext).forEach(h=>{ if(h.client_id) historicoInitial[h.client_id]=h.initial_hours; });
+    hist.filter(h=>h.month===ym).forEach(h=>{ if(h.client_id) historicoInitial[h.client_id]=h.initial_hours; });
+    // Foto do F5 do próprio mês (último F5 gravado), só para meses já virados a partir de nov/2026
+    const fotoF5 = {};
+    if (!isMesAtual && ym >= '2026-11') {
+      hist.filter(h=>ymHist(h)===ym && h.novo_inicial!=null && h.used_hours!=null)
+        .sort((a,b)=>((a.saved_at&&a.saved_at.seconds)||0)-((b.saved_at&&b.saved_at.seconds)||0))
+        .forEach(h=>{ fotoF5[h.client_id]=h; });
+    }
+    const clients = cSnap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name));
+    const visits  = vSnap.docs.map(d=>d.data()).filter(v=>v.date && v.date >= monthStart && v.date <= monthEnd);
+    visitsCount = visits.length;
+    porConsultor = {};
+    visits.forEach(v => { const c = normConsultor(v.created_by); porConsultor[c] = (porConsultor[c]||0) + parseHHMM(v.hours); });
+    rows = clients.map(c => {
+      const f = fotoF5[c.id];
+      let initial, used, fonte;
+      if (f) {
+        used = parseHHMM(f.used_hours);
+        initial = parseHHMM(f.novo_inicial) + used;
+        fonte = 'F5';
+      } else {
+        used = visits.filter(v=>v.client_id===c.id).reduce((s,v)=>s+parseHHMM(v.hours),0);
+        initial = parseHHMM(c.monthly_quota_hours||'0') + parseHHMM(historicoInitial[c.id] || c.initial_hours || '0');
+        fonte = 'agora';
+      }
+      return { client_id:c.id, name:c.name, initial, used, balance: Math.round((initial-used)*60)/60, fonte };
     });
-  }
-  if (hSnap) {
-    hSnap.docs.forEach(d => {
-      const h = d.data();
-      // snapshot do próprio mês tem prioridade
-      if (h.client_id) historicoInitial[h.client_id] = h.initial_hours;
-    });
+    const nF5 = rows.filter(r=>r.fonte==='F5').length;
+    let msg;
+    if (isMesAtual) msg = `🔄 <strong>Mês em andamento.</strong> Os números mudam conforme as horas são lançadas. No fim do mês, confira e clique em <strong>💾 Salvar indicadores do mês</strong>.`;
+    else if (ym >= '2026-11') msg = `⚠️ <strong>${mesLabel} ainda não foi salvo.</strong> ${nF5} cliente(s) com F5 usam os números gravados no F5; os outros são calculados agora e podem mudar. Confira e clique em <strong>💾 Salvar indicadores do mês</strong>.`;
+    else msg = `⚠️ <strong>${mesLabel} ainda não foi salvo.</strong> Atenção: antes de novembro/2026 o sistema contava as horas de outro jeito, então estes números <strong>não são confiáveis</strong>. Use os indicadores feitos na época.`;
+    statusEl.innerHTML = `<div style="background:#FFF8E1;border:1.5px solid #FFCA28;border-radius:10px;padding:0.7rem 1rem;font-size:0.85rem;color:#5D4037">${msg}</div>`;
+    btnSalvar.textContent = '💾 Salvar indicadores do mês';
   }
 
-  const clients = cSnap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name));
-  const visits  = vSnap.docs.map(d=>d.data()).filter(v=>v.date && v.date >= monthStart && v.date <= monthEnd);
+  _repData = { ym, mesLabel, rows, porConsultor, visitsCount, jaSalvo: !!saved };
+  renderReport(rows, porConsultor, visitsCount);
 
-  // Totais
+  const dSnap = await dSnapP;
+  renderDesmarcacoesRelatorio(dSnap ? dSnap.docs.map(d=>d.data()) : [], rows);
+}
+
+function renderReport(rows, porConsultor, visitsCount) {
   let totalUsed = 0, totalInitial = 0;
   const excederam = [], sobrou = [];
-
-  // Por consultor
-  const porConsultor = {};
-  visits.forEach(v => {
-    const c = normConsultor(v.created_by);
-    porConsultor[c] = (porConsultor[c] || 0) + parseHHMM(v.hours);
-  });
-
-  // Tabela principal
-  const rows = clients.map(c => {
-    const used    = visits.filter(v=>v.client_id===c.id).reduce((s,v)=>s+parseHHMM(v.hours),0);
-    // Hrs a executar = quota mensal + resíduo (mês anterior)
-    const residuo  = parseHHMM(historicoInitial[c.id] || c.initial_hours||'0');
-    const quota    = parseHHMM(c.monthly_quota_hours||'0');
-    const initial  = quota + residuo;
-    const balanceRaw = initial - used;
-    const balance = Math.round(balanceRaw * 60) / 60; // arredonda ao minuto para evitar float
+  const html = rows.map(r => {
+    const { initial, used, balance } = r;
     totalUsed += used; totalInitial += initial;
     if (used > 0 || initial > 0) {
-      if (balance < 0 && initial > 0) excederam.push({name:c.name, balance});
-      else if (balance > 0 && used > 0 && initial > 0) sobrou.push({name:c.name, balance});
+      if (balance < 0 && initial > 0) excederam.push({name:r.name, balance});
+      else if (balance > 0 && used > 0 && initial > 0) sobrou.push({name:r.name, balance});
     }
     const cls = balance < 0 ? 'saldo-neg' : (used === 0 ? '' : 'saldo-pos');
     return `<tr class="${cls}">
-      <td><strong>${c.name}</strong></td>
+      <td><strong>${r.name}</strong></td>
       <td>${fmtHHMM(initial)}</td>
       <td>${fmtHHMM(used)}</td>
       <td><strong>${fmtHHMM(balance)}</strong></td>
     </tr>`;
   });
-
   const totalExcedeu  = excederam.reduce((s,e) => s + Math.abs(e.balance), 0);
   const totalPendente = sobrou.reduce((s,e) => s + e.balance, 0);
 
-  document.getElementById('report-tbody').innerHTML = rows.join('') + `
+  document.getElementById('report-tbody').innerHTML = html.join('') + `
     <tr class="total-row">
-      <td>TOTAL GERAL</td><td>—</td>
+      <td>TOTAL GERAL</td>
       <td>${fmtHHMM(totalInitial)}</td>
       <td>${fmtHHMM(totalUsed)}</td>
       <td>${fmtHHMM(totalInitial-totalUsed)}</td>
     </tr>
     <tr style="background:#fff3f3;font-weight:700;font-size:0.82rem">
-      <td colspan="4" style="color:var(--danger);padding:0.5rem 0.75rem">🔴 Total excedido (soma dos negativos)</td>
+      <td colspan="3" style="color:var(--danger);padding:0.5rem 0.75rem">🔴 Total excedido (soma dos negativos)</td>
       <td style="color:var(--danger);padding:0.5rem 0.75rem;font-variant-numeric:tabular-nums">-${fmtHHMM(totalExcedeu)}</td>
     </tr>
     <tr style="background:#f3fff6;font-weight:700;font-size:0.82rem">
-      <td colspan="4" style="color:var(--success);padding:0.5rem 0.75rem">🟢 Total pendente (soma dos saldos)</td>
+      <td colspan="3" style="color:var(--success);padding:0.5rem 0.75rem">🟢 Total pendente (soma dos saldos)</td>
       <td style="color:var(--success);padding:0.5rem 0.75rem;font-variant-numeric:tabular-nums">+${fmtHHMM(totalPendente)}</td>
     </tr>`;
 
-  // KPI Cards
   document.getElementById('report-kpis').innerHTML = [
     { lbl:'Hrs a Executar',    val: fmtHHMM(totalInitial),           color:'var(--navy)' },
     { lbl:'Horas Executadas',  val: fmtHHMM(totalUsed),              color:'#1565C0' },
     { lbl:'Saldo Geral',       val: fmtHHMM(totalInitial-totalUsed), color: totalInitial-totalUsed < 0 ? 'var(--danger)':'var(--success)' },
     { lbl:'Excederam Horas',   val: excederam.length + ' cliente(s)', color:'var(--danger)' },
     { lbl:'Com Saldo',         val: sobrou.length + ' cliente(s)',    color:'var(--success)' },
-    { lbl:'Visitas no Mês',    val: visits.length,                    color:'var(--gold)' },
+    { lbl:'Visitas no Mês',    val: visitsCount,                      color:'var(--gold)' },
   ].map(k=>`
     <div style="background:#fff;border:1.5px solid var(--gray-light);border-radius:12px;padding:1rem;text-align:center">
       <div style="font-size:0.65rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:0.4rem">${k.lbl}</div>
       <div style="font-size:1.3rem;font-weight:800;color:${k.color}">${k.val}</div>
     </div>`).join('');
 
-  // Por consultor
   const elConsultores = document.getElementById('report-consultores');
   if (elConsultores) elConsultores.innerHTML = Object.entries(porConsultor)
     .sort((a,b)=>b[1]-a[1])
@@ -5418,7 +5550,6 @@ async function loadReport() {
         </div>
       </div>`).join('');
 
-  // Alertas excederam
   const elExced = document.getElementById('report-excederam');
   if (elExced) elExced.innerHTML = excederam.length
     ? excederam.sort((a,b)=>a.balance-b.balance).map(e=>`
@@ -5427,7 +5558,6 @@ async function loadReport() {
         </div>`).join('')
     : '<div style="font-size:0.82rem;color:var(--gray)">Nenhum cliente excedeu.</div>';
 
-  // Alertas sobrou
   const elSobrou = document.getElementById('report-sobrou');
   if (elSobrou) elSobrou.innerHTML = sobrou.length
     ? sobrou.sort((a,b)=>b.balance-a.balance).map(e=>`
@@ -5435,6 +5565,61 @@ async function loadReport() {
           <strong>${e.name}</strong> <span style="color:var(--success);font-weight:700">+${fmtHHMM(e.balance)}</span>
         </div>`).join('')
     : '<div style="font-size:0.82rem;color:var(--gray)">Nenhum.</div>';
+}
+
+function renderDesmarcacoesRelatorio(lista, rows) {
+  const el = document.getElementById('report-desmarcacoes');
+  if (!el) return;
+  if (!lista.length) { el.innerHTML = '<div style="font-size:0.82rem;color:var(--gray)">Nenhuma desmarcação registrada neste mês.</div>'; return; }
+  const by = {};
+  lista.forEach(d => { (by[d.client_id] = by[d.client_id] || { name: d.client_name, itens: [] }).itens.push(d); });
+  const aExec = {}; (rows||[]).forEach(r => aExec[r.client_id] = r.initial);
+  const grupos = Object.entries(by).map(([id,g]) => ({ id, name:g.name, itens:g.itens.sort((a,b)=>a.date.localeCompare(b.date)),
+    horas: g.itens.reduce((s,d)=>s+parseHHMM(d.horas),0), mesmoDia: g.itens.filter(d=>d.aviso==='mesmo_dia').length }))
+    .sort((a,b)=>b.itens.length-a.itens.length || b.horas-a.horas);
+  const totQ = lista.length, totH = grupos.reduce((s,g)=>s+g.horas,0);
+  el.innerHTML = `
+    <table class="report-table">
+      <thead><tr><th>Cliente</th><th>Desmarcações</th><th>Horas perdidas</th><th>Avisou no mesmo dia</th></tr></thead>
+      <tbody>${grupos.map((g,i)=>`
+        <tr style="cursor:pointer" onclick="const r=document.getElementById('dm-det-${i}');r.style.display=r.style.display==='none'?'table-row':'none'">
+          <td><strong>▸ ${escHtml(g.name)}</strong></td>
+          <td>${g.itens.length}</td>
+          <td>${fmtHHMM(g.horas)}${aExec[g.id]>0?` <span style="font-size:0.72rem;color:var(--gray)">(${Math.round(g.horas/aExec[g.id]*100)}% das horas a executar)</span>`:''}</td>
+          <td>${g.mesmoDia}</td>
+        </tr>
+        <tr id="dm-det-${i}" style="display:none;background:#FAFAFA"><td colspan="4" style="font-size:0.8rem;padding:0.5rem 1rem">
+          ${g.itens.map(d=>`<div style="padding:0.25rem 0;border-bottom:1px solid var(--gray-light)">📅 <strong>${fmtDateStr(d.date)}</strong> · ${escHtml(d.horas)} · aviso: ${AVISO_LBL[d.aviso]||'—'} · ${REMARC_LBL[d.remarcou]||''}${d.consultor?` · 👤 ${escHtml(d.consultor)}`:''}${d.motivo?`<br><span style="color:var(--gray)">Motivo: ${escHtml(d.motivo)}</span>`:''}</div>`).join('')}
+        </td></tr>`).join('')}
+        <tr class="total-row"><td>TOTAL</td><td>${totQ}</td><td>${fmtHHMM(totH)}</td><td>${lista.filter(d=>d.aviso==='mesmo_dia').length}</td></tr>
+      </tbody>
+    </table>`;
+}
+
+async function salvarIndicadoresMes() {
+  if (!_repData) return;
+  const d = _repData;
+  const aviso = d.jaSalvo
+    ? `${d.mesLabel} já foi salvo antes.\n\nSalvar de novo SUBSTITUI os números guardados pelos que aparecem agora na tela. Continuar?`
+    : `Salvar os indicadores de ${d.mesLabel}?\n\nDepois de salvos, os números deste mês ficam congelados (não mudam com F5, visita lançada depois ou contrato alterado).`;
+  if (!confirm(aviso)) return;
+  try {
+    // Se já estava salvo, guarda os números atuais da tela recalculados (não os salvos)
+    if (d.jaSalvo) {
+      await db.collection('indicadores_mes').doc(d.ym).delete();
+      await loadReport();
+    }
+    const r = _repData;
+    await db.collection('indicadores_mes').doc(r.ym).set({
+      month: r.ym, month_label: r.mesLabel,
+      rows: r.rows.map(x=>({ client_id:x.client_id, name:x.name, initial:x.initial, used:x.used, balance:x.balance, fonte:x.fonte||'' })),
+      por_consultor: r.porConsultor, visits_count: r.visitsCount,
+      total_initial: r.rows.reduce((s,x)=>s+x.initial,0), total_used: r.rows.reduce((s,x)=>s+x.used,0),
+      saved_by: session.name, saved_at: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    toast('💾 Indicadores do mês salvos!');
+    loadReport();
+  } catch(e) { toast('Erro ao salvar: '+e.message,'error'); }
 }
 
 // ============================================================
